@@ -27,8 +27,10 @@ class simall_lkl(lkl._clik_cmb):
   def _spline_loglike(self,x,coeff,nsteps):
     # x: (nell,) float grid coordinate D_ell/step. Index selection is discrete
     # (no gradient needed there); the cubic in the local float coordinate t
-    # carries d/dCl and d2/dCl2. Out-of-range x clamps to the edge knot value,
-    # matching the old jnp.take clip behaviour.
+    # carries d/dCl and d2/dCl2. Out-of-range x is clamped to the edge interval
+    # (and t to [0,1]), giving the edge-knot value with zero gradient in the
+    # tail. This is an intentional, well-defined clamp — NOT parity with the old
+    # jnp.take, which returned NaN for over-range indices and wrapped negatives.
     i = jnp.clip(jnp.astype(jnp.floor(x),jnp.int32),0,nsteps-2)
     t = jnp.clip(x-i,0.,1.)
     c = coeff[jnp.arange(self.nell),i]          # (nell, 4)
