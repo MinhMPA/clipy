@@ -262,6 +262,7 @@ class clik(_clik_common):
       par = clkl["clik"]["check_param"]
       self._default_par = jnp.array(par,dtype=jnp64)
       res = jnp64(clkl["clik"]["check_value"])
+      self.check_value = res
       res2 = self(jnp.array(par,dtype=jnp64))
   
       print("Checking likelihood '%s' on test data. got %g expected %g (diff %g)"%(filename,res2,res,res-res2))
