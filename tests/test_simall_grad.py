@@ -77,3 +77,46 @@ def test_ee_jit_compiles():
     jitted = jax.jit(lambda p: lkl(p))
     out = float(jitted(par))
     assert np.isfinite(out)
+
+
+BB_FILE = os.path.abspath(os.path.join(_SIMALL_DIR, "simall_100x143_offlike5_BB_Aplanck_B.clik"))
+EEBB_FILE = os.path.abspath(os.path.join(_SIMALL_DIR, "simall_100x143_offlike5_EEBB_Aplanck_B.clik"))
+
+
+def test_ee_hessian_curvature_is_nonzero():
+    # Criterion 3 (structural, emulator-free): the fix must restore SECOND
+    # derivatives, not just first. A linear interpolant would give H=0 a.e.
+    lkl = _load(EE_FILE)
+    par = np.asarray(lkl._default_par, dtype=np.float64)
+    grad_fn = jax.grad(lambda p: lkl(p))
+    g = np.asarray(grad_fn(jnp.asarray(par)))
+    j = int(np.argmax(np.abs(g)))               # most sensitive input component
+    H = np.asarray(jax.hessian(lambda p: lkl(p))(jnp.asarray(par)))
+    assert np.isfinite(H[j, j])
+    assert abs(H[j, j]) > 0.0, "Hessian diagonal is zero; curvature not restored"
+    # Cross-check autodiff curvature by finite-differencing the ANALYTIC gradient
+    # (H[j,j] = d g_j / d p_j). This has rounding ~ eps/h, unlike a value-based
+    # 2nd difference (~ eps/h**2) which is fragile given dx/dCl ~ 1e4-1e6 here.
+    h = 1e-8 * max(1.0, abs(par[j]))
+    pp, pm = par.copy(), par.copy()
+    pp[j] += h; pm[j] -= h
+    gpp = float(np.asarray(grad_fn(jnp.asarray(pp)))[j])
+    gpm = float(np.asarray(grad_fn(jnp.asarray(pm)))[j])
+    fd_curv = (gpp - gpm) / (2.0 * h)
+    assert abs(fd_curv - H[j, j]) <= 1e-4 * max(1.0, abs(H[j, j]))
+
+
+@pytest.mark.parametrize("path", [BB_FILE, EEBB_FILE])
+def test_bb_and_eebb_paths_differentiable(path):
+    # Criterion 4: BB (and combined EE+BB) branches still work and are
+    # differentiable. TE shares the identical code path (no TE-only file ships).
+    lkl = _load(path)
+    par = lkl._default_par
+    val = float(lkl(par))
+    assert np.isfinite(val)
+    # Staircase-quantization tolerance (see Task 3). EEBB sums both spectra
+    # (~56 ell-terms vs EE's 28), so its accumulated bias is ~0.076; use 0.1 to
+    # cover the combined file. Delta-chi2 ~ 0.15, negligible for inference.
+    assert abs(val - float(lkl.check_value)) < 0.1, "BB/EEBB value parity failed"
+    g = np.asarray(jax.grad(lambda p: lkl(p))(par))
+    assert np.all(np.isfinite(g)) and np.count_nonzero(g) > 0
